@@ -5,12 +5,15 @@ import com.dayo.careround.patientservice.dto.request.UpdatePatientStatusRequest;
 import com.dayo.careround.patientservice.dto.response.PatientResponse;
 import com.dayo.careround.patientservice.data.models.enums.PatientStatus;
 import com.dayo.careround.patientservice.exception.BadRequestException;
+import com.dayo.careround.patientservice.security.CareRoundPrincipal;
+import com.dayo.careround.patientservice.services.PatientDischargeService;
 import com.dayo.careround.patientservice.services.PatientService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -22,6 +25,7 @@ import java.util.UUID;
 public class PatientController {
 
     private final PatientService patientService;
+    private final PatientDischargeService patientDischargeService;
 
     @PostMapping
     @PreAuthorize("hasRole('DOCTOR') or hasRole('ADMIN')")
@@ -59,6 +63,16 @@ public class PatientController {
         return ResponseEntity.ok(patientService.getByWard(wardId, status, includeDischarged, page, size));
     }
 
+    // FR-4.1: a doctor of the patient's ward, only with a COMMITTED DISCHARGE note in round-service (503 if it cannot
+    // be checked, 409 without one or during an emergency). Repeating it returns the stored result.
+    @PostMapping("/{publicId}/discharge")
+    @PreAuthorize("hasRole('DOCTOR')")
+    public ResponseEntity<PatientResponse> discharge(@PathVariable UUID publicId,
+                                                     @AuthenticationPrincipal CareRoundPrincipal principal) {
+        return ResponseEntity.ok(patientDischargeService.discharge(publicId, principal.userId(), principal.assignedWardId()));
+    }
+
+    // Status changes other than discharge. DISCHARGED is refused here (409): use POST /{publicId}/discharge.
     @PatchMapping("/{publicId}/status")
     @PreAuthorize("hasRole('DOCTOR') or hasRole('ADMIN')")
     public ResponseEntity<PatientResponse> updateStatus(

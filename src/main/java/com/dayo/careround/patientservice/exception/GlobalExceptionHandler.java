@@ -36,6 +36,16 @@ public class GlobalExceptionHandler {
         return buildResponse(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage());
     }
 
+    @ExceptionHandler(RoundServiceUnavailableException.class)
+    public ResponseEntity<Map<String, Object>> handleRoundServiceUnavailable(RoundServiceUnavailableException ex) {
+        return buildResponse(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage());
+    }
+
+    @ExceptionHandler(PatientStateConflictException.class)
+    public ResponseEntity<Map<String, Object>> handlePatientStateConflict(PatientStateConflictException ex) {
+        return buildResponse(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
     @ExceptionHandler(NextOfKinNotFoundException.class)
     public ResponseEntity<Map<String, Object>> handleNextOfKinNotFound(NextOfKinNotFoundException ex) {
         return buildResponse(HttpStatus.NOT_FOUND, ex.getMessage());
