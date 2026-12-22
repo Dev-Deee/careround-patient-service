@@ -33,6 +33,10 @@ public class PatientService {
 
     @Transactional
     public PatientResponse create(CreatePatientRequest request) {
+        // A new admission cannot start discharged: that would hold a bed with no note and no PATIENT_DISCHARGED.
+        if (request.status() == PatientStatus.DISCHARGED) {
+            throw new BadRequestException("A patient cannot be created DISCHARGED: create them ADMITTED, then use /discharge");
+        }
         if (!wardVerificationClient.wardExists(request.wardId())) {
             throw new WardNotFoundException("No ward with that id");
         }

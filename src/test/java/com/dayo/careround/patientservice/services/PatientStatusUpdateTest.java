@@ -55,4 +55,15 @@ class PatientStatusUpdateTest {
                 .isEqualTo(PatientStatus.TRANSFERRED);
         verify(patients).findForUpdateByPublicId(p.getPublicId()); // locked like a discharge, no lost update
     }
+
+    @Test
+    void aPatientCannotBeCreatedDischarged() {
+        WardVerificationClient wards = mock(WardVerificationClient.class);
+        PatientService svc = new PatientService(patients, wards);
+        var request = new com.dayo.careround.patientservice.dto.request.CreatePatientRequest("A", "B", null, null,
+                java.util.UUID.randomUUID(), "B1", null, LocalDate.of(1990, 1, 1), PatientStatus.DISCHARGED);
+        assertThatThrownBy(() -> svc.create(request)).isInstanceOf(com.dayo.careround.patientservice.exception.BadRequestException.class);
+        verifyNoInteractions(wards);
+        verify(patients, never()).save(any());
+    }
 }
