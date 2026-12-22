@@ -6,6 +6,7 @@ import com.dayo.careround.patientservice.dto.request.CreatePatientRequest;
 import com.dayo.careround.patientservice.dto.request.UpdatePatientStatusRequest;
 import com.dayo.careround.patientservice.dto.response.PatientResponse;
 import com.dayo.careround.patientservice.exception.PatientNotFoundException;
+import com.dayo.careround.patientservice.exception.PatientStateConflictException;
 import com.dayo.careround.patientservice.exception.WardNotFoundException;
 import com.dayo.careround.patientservice.grpc.WardVerificationClient;
 import com.dayo.careround.patientservice.utils.PatientMapper;
@@ -20,6 +21,7 @@ import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -35,6 +37,7 @@ public class PatientService {
             throw new WardNotFoundException("No ward with that id");
         }
         Patient patient = PatientMapper.toPatient(request);
+        patient.setAdmittedAt(Instant.now()); // a discharge note must be committed after this (FR-4.1)
         patientRepository.save(patient);
         return PatientMapper.toPatientResponse(patient);
     }
@@ -54,8 +57,9 @@ public class PatientService {
     public Page<Patient> wardPage(UUID wardId, PatientStatus status, boolean includeDischarged, Integer page, Integer size) {
         Pageable pageable = PageRequest.of(page == null ? 0 : Math.max(page, 0),
                 size == null ? DEFAULT_SIZE : Math.min(Math.max(size, 1), MAX_SIZE), WARD_ORDER);
-        if (status != null) return patientRepository.findByWardIdAndStatus(wardId, status, pageable);
-        if (includeDischarged) return patientRepository.findByWardId(wardId, pageable);
+        // A discharged patient's wardId is null; it is found by dischargedFromWardId (or wardId if discharged before 10c).
+        if (status != null) return patientRepository.findInWardOrDischargedFromWithStatus(wardId, status, pageable);
+        if (includeDischarged) return patientRepository.findInWardOrDischargedFrom(wardId, pageable);
         return patientRepository.findByWardIdAndStatusNot(wardId, PatientStatus.DISCHARGED, pageable);
     }
 
@@ -84,7 +88,15 @@ public class PatientService {
 
     @Transactional
     public PatientResponse updateStatus(UUID publicId, UpdatePatientStatusRequest request) {
+        // Discharge has its own gated endpoint (FR-4.1); this one must not bypass it. A discharged patient has
+        // released its bed and there is no readmission yet, so its status is final.
+        if (request.status() == PatientStatus.DISCHARGED) {
+            throw new PatientStateConflictException("Use POST /api/v1/patients/{publicId}/discharge to discharge a patient");
+        }
         Patient patient = findByPublicIdOrThrow(publicId);
+        if (patient.getStatus() == PatientStatus.DISCHARGED) {
+            throw new PatientStateConflictException("A discharged patient's status cannot be changed");
+        }
         patient.setStatus(request.status());
         patientRepository.save(patient);
         return PatientMapper.toPatientResponse(patient);
