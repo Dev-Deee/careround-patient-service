@@ -11,7 +11,7 @@ Patients and their next-of-kin. HTTP 8084, gRPC 9090, DB `careround_patient_db`.
   - PRD path `GET /wards/{wardId}/patients` → built as `GET /api/v1/patients?wardId=` (the gateway sends `/api/v1/wards/**`
     to ward-service).
   - Photo: `photo` is a free-text field stored as given (no upload or serving endpoint).
-  - `PATCH …/status` refuses `DISCHARGED` (409: use `/discharge`), and a discharged patient's status cannot change.
+  - `POST /api/v1/patients` refuses `status: DISCHARGED` (400). `PATCH …/status` refuses `DISCHARGED` (409: use `/discharge`), and a discharged patient's status cannot change.
 - **Discharge (FR-4.1, Phase 10c):** `POST /api/v1/patients/{publicId}/discharge`, no body. Only a DOCTOR whose token
   `assignedWardId` is the patient's ward (nurse, admin, another ward's doctor → 403).
   - patient-service asks round-service (gRPC `DischargeNoteService.HasCommittedDischargeNote`, port 9096) for a
@@ -23,6 +23,8 @@ Patients and their next-of-kin. HTTP 8084, gRPC 9090, DB `careround_patient_db`.
   - In one transaction, with the patient row locked (a concurrent second call waits, then returns the stored result):
     `status=DISCHARGED`, `dischargedAt`, `dischargedBy` (token sub), `dischargedFromWardId`, `dischargeNoteId`;
     `wardId` and `bedNumber` become null (the bed is released); one outbox row `PATIENT_DISCHARGED`.
+  - Known limitation: the emergency check is answered by round-service before the row is locked, so an emergency
+    declared in the milliseconds between that answer and the commit does not block the discharge.
   - `admittedAt` is set when a patient is created. Patients created before Phase 10c have none: any committed
     discharge note counts for them.
   - Afterwards the patient leaves the ward list and the staffing census; `GET /patients/{id}`, `?ids=` and
