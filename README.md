@@ -1,6 +1,6 @@
 # careround-patient-service
 
-Patients and their next-of-kin. HTTP 8084, gRPC 9090, DB `careround_patient_db`.
+Patients and their next-of-kin. HTTP 8084, gRPC 9090, DB `careround_patient_db`. Publishes `PATIENT_DISCHARGED`.
 
 - **REST:** `/api/v1/patients` (create / status: DOCTOR or ADMIN; reads: any authenticated user),
   `/api/v1/patients/{patientPublicId}/next-of-kin`.
@@ -11,11 +11,41 @@ Patients and their next-of-kin. HTTP 8084, gRPC 9090, DB `careround_patient_db`.
   - PRD path `GET /wards/{wardId}/patients` → built as `GET /api/v1/patients?wardId=` (the gateway sends `/api/v1/wards/**`
     to ward-service).
   - Photo: `photo` is a free-text field stored as given (no upload or serving endpoint).
-  - Discharge (`PATCH …/status` to DISCHARGED) only changes the status; `wardId` and `bedNumber` stay (Phase 10).
+  - `PATCH …/status` refuses `DISCHARGED` (409: use `/discharge`), and a discharged patient's status cannot change.
+- **Discharge (FR-4.1, Phase 10c):** `POST /api/v1/patients/{publicId}/discharge`, no body. Only a DOCTOR whose token
+  `assignedWardId` is the patient's ward (nurse, admin, another ward's doctor → 403).
+  - patient-service asks round-service (gRPC `DischargeNoteService.HasCommittedDischargeNote`, port 9096) for a
+    COMMITTED note with context DISCHARGE for this patient, committed at or after `admittedAt`. A draft, a note of
+    another context or of another patient never counts. round-service unreachable or slow (deadline
+    `app.grpc.deadline-ms`) → **503** and nothing changes: it fails closed.
+  - No such note → 409. An active emergency episode (the patient is EMERGENCY, not RECOVERY) → 409. A status other
+    than ADMITTED (e.g. TRANSFERRED) → 409. Already DISCHARGED → 200 with the stored result and no new event.
+  - In one transaction, with the patient row locked (a concurrent second call waits, then returns the stored result):
+    `status=DISCHARGED`, `dischargedAt`, `dischargedBy` (token sub), `dischargedFromWardId`, `dischargeNoteId`;
+    `wardId` and `bedNumber` become null (the bed is released); one outbox row `PATIENT_DISCHARGED`.
+  - `admittedAt` is set when a patient is created. Patients created before Phase 10c have none: any committed
+    discharge note counts for them.
+  - Afterwards the patient leaves the ward list and the staffing census; `GET /patients/{id}`, `?ids=` and
+    `?wardId=&includeDischarged=true` (or `status=DISCHARGED`, matched on `dischargedFromWardId`) still return it.
+- **Events (transactional outbox → Kafka, record key = outbox idempotency key, relay every 5 s, marked SENT after the
+  broker's ack):** `PATIENT_DISCHARGED`, `schemaVersion` 1: `patientPublicId`, `wardId` (the ward discharged from),
+  `dischargedAt`, `dischargedBy`, `dischargeNoteId`. Ids and times only. Key
+  `patient-discharged:{patientPublicId}:{dischargedAt}`. Consumed by round-service (closes open reviews),
+  care-task-service (cancels open tasks) and notification-service (stops open alert ladders).
 - **Admission verifies the ward** with ward-service `WardExists`: unknown ward → 404, ward-service unreachable → 503
   (fails closed).
-- **gRPC server (9090):** `PatientCensusService` — `GetAdmittedCount`, `PatientExists` (also returns the patient's
-  `ward_id`), `GetPrimaryNextOfKin` (notification-service).
+- **gRPC server (9090):** `PatientCensusService` — `GetAdmittedCount` (ADMITTED only), `PatientExists` (also returns
+  the patient's `ward_id`, empty once discharged, and `status`), `GetPrimaryNextOfKin` (notification-service).
+- **gRPC client:** round-service `localhost:9096` (`grpc.client.round-service.address`), the discharge gate.
+
+### Existing databases (Phase 10c)
+
+`ddl-auto=update` adds the new nullable columns but does not relax NOT NULL. Before the first discharge, run once:
+
+```sql
+ALTER TABLE patients ALTER COLUMN ward_id DROP NOT NULL;
+ALTER TABLE patients ALTER COLUMN bed_number DROP NOT NULL;
+```
 
 ## Errors
 
