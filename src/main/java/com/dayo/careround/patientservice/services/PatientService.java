@@ -93,7 +93,10 @@ public class PatientService {
         if (request.status() == PatientStatus.DISCHARGED) {
             throw new PatientStateConflictException("Use POST /api/v1/patients/{publicId}/discharge to discharge a patient");
         }
-        Patient patient = findByPublicIdOrThrow(publicId);
+        // Row lock, as discharge takes: a PATCH that read the row before a concurrent discharge committed would
+        // otherwise write the old ward, bed and status back over it.
+        Patient patient = patientRepository.findForUpdateByPublicId(publicId)
+                .orElseThrow(() -> new PatientNotFoundException("No patient with that public id"));
         if (patient.getStatus() == PatientStatus.DISCHARGED) {
             throw new PatientStateConflictException("A discharged patient's status cannot be changed");
         }

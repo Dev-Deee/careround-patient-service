@@ -27,6 +27,7 @@ class PatientStatusUpdateTest {
         p.setStatus(status);
         p.setDateOfBirth(LocalDate.of(1990, 1, 1));
         when(patients.findByPublicId(p.getPublicId())).thenReturn(Optional.of(p));
+        when(patients.findForUpdateByPublicId(p.getPublicId())).thenReturn(Optional.of(p));
         return p;
     }
 
@@ -52,5 +53,6 @@ class PatientStatusUpdateTest {
         Patient p = patient(PatientStatus.ADMITTED);
         assertThat(service.updateStatus(p.getPublicId(), new UpdatePatientStatusRequest(PatientStatus.TRANSFERRED)).status())
                 .isEqualTo(PatientStatus.TRANSFERRED);
+        verify(patients).findForUpdateByPublicId(p.getPublicId()); // locked like a discharge, no lost update
     }
 }
