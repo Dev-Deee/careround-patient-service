@@ -64,6 +64,8 @@ public class NextOfKinVerificationService {
     private Duration resendAfter = Duration.ofMinutes(1);
     @Value("${app.nok.verification.max-per-day:5}")
     private int maxPerDay = 5;
+    @Value("${app.nok.verification.max-per-phone-per-day:10}")
+    private int maxPerPhonePerDay = 10;
 
     public NextOfKinResponse recordConsent(UUID patientPublicId, UUID nextOfKinId, boolean given, UUID staffId) {
         UUID patientId = patientId(patientPublicId);
@@ -83,6 +85,15 @@ public class NextOfKinVerificationService {
 
     public VerificationRequestedResponse request(UUID patientPublicId, UUID nextOfKinId, UUID staffId) {
         UUID patientId = patientId(patientPublicId);
+        // Read outside the transaction, before the row is locked. A contact's phone number never changes.
+        String phone = nextOfKinRepository.findById(nextOfKinId).filter(k -> patientId.equals(k.getPatientId())).map(NextOfKin::getPhone)
+                .orElseThrow(() -> new NextOfKinNotFoundException("No next-of-kin with that id for this patient"));
+        if (!phone.matches("\\+[1-9][0-9]{7,14}")) {
+            throw new VerificationConflictException("This phone number is not in international format: remove the contact and add it again");
+        }
+        if (codeStore.sentTo(phone) >= maxPerPhonePerDay) {
+            throw new VerificationLimitException("Too many codes were sent to this phone number today");
+        }
         UUID verificationId = UUID.randomUUID();
         String code = String.format("%06d", random.nextInt(1_000_000));
         String hash = encoder.encode(code);
@@ -90,7 +101,10 @@ public class NextOfKinVerificationService {
         // the transaction commits, and a refusal removes it.
         codeStore.put(verificationId, code, ttl);
         try {
-            return transactionTemplate.execute(tx -> open(nextOfKinId, patientId, patientPublicId, verificationId, hash, staffId));
+            VerificationRequestedResponse opened = transactionTemplate.execute(
+                    tx -> open(nextOfKinId, patientId, patientPublicId, verificationId, hash, staffId));
+            codeStore.countSentTo(phone);
+            return opened;
         } catch (RuntimeException e) {
             codeStore.remove(verificationId);
             throw e;

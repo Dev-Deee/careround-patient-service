@@ -15,6 +15,10 @@ public final class PhoneNumbers {
         } else if (s.startsWith("0")) {
             s = "+" + defaultCountryCode + s.substring(1);
         }
+        // "+234 0803 ..." is a common way to write it: the 0 only belongs in the national form.
+        if (s.startsWith("+" + defaultCountryCode + "0")) {
+            s = "+" + defaultCountryCode + s.substring(defaultCountryCode.length() + 2);
+        }
         if (!s.matches("\\+[1-9][0-9]{7,14}")) {
             throw new BadRequestException("phone: must be a valid number, e.g. 08031234567 or +2348031234567");
         }

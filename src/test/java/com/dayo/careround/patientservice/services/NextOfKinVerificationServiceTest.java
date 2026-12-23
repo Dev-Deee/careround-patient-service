@@ -55,6 +55,7 @@ class NextOfKinVerificationServiceTest {
         kin.setConsentGiven(true);
         when(clock.instant()).thenAnswer(i -> now);
         when(patients.findByPublicId(patient.getPublicId())).thenReturn(Optional.of(patient));
+        when(kins.findById(kin.getId())).thenReturn(Optional.of(kin));
         when(kins.findForUpdate(kin.getId(), patient.getId())).thenReturn(Optional.of(kin));
     }
 
@@ -158,5 +159,23 @@ class NextOfKinVerificationServiceTest {
         doThrow(new CodeStoreUnavailableException("down")).when(codes).put(any(), any(), any());
         assertThatThrownBy(() -> service.request(patient.getPublicId(), kin.getId(), STAFF)).isInstanceOf(CodeStoreUnavailableException.class);
         verifyNoInteractions(transactions, outbox);
+    }
+
+    @Test
+    void thePerNumberLimitOutlivesTheContactAndOnlySentCodesCount() {
+        requestCode();
+        verify(codes).countSentTo(PHONE);
+        assertThatThrownBy(this::requestCode).isInstanceOf(VerificationLimitException.class);
+        verify(codes, times(1)).countSentTo(PHONE);
+        now = now.plus(Duration.ofMinutes(5));
+        when(codes.sentTo(PHONE)).thenReturn(10);
+        assertThatThrownBy(this::requestCode).isInstanceOf(VerificationLimitException.class).hasMessageContaining("phone number");
+    }
+
+    @Test
+    void noCodeGoesToANumberFromBeforeTheFormatRule() {
+        kin.setPhone("0803 123");
+        assertThatThrownBy(this::requestCode).isInstanceOf(VerificationConflictException.class);
+        verify(codes, never()).put(any(), any(), any());
     }
 }
