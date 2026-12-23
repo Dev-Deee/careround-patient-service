@@ -33,7 +33,8 @@ Patients and their next-of-kin. HTTP 8084, gRPC 9090, DB `careround_patient_db`.
   broker's ack):** `PATIENT_DISCHARGED`, `schemaVersion` 1: `patientPublicId`, `wardId` (the ward discharged from),
   `dischargedAt`, `dischargedBy`, `dischargeNoteId`. Ids and times only. Key
   `patient-discharged:{patientPublicId}:{dischargedAt}`. Consumed by round-service (closes open reviews),
-  care-task-service (cancels open tasks) and notification-service (stops open alert ladders).
+  care-task-service (cancels open tasks) and notification-service (stops overdue-task and
+  medication alert ladders; an emergency alert keeps climbing).
 - **Admission verifies the ward** with ward-service `WardExists`: unknown ward → 404, ward-service unreachable → 503
   (fails closed).
 - **gRPC server (9090):** `PatientCensusService` — `GetAdmittedCount` (ADMITTED only), `PatientExists` (also returns
