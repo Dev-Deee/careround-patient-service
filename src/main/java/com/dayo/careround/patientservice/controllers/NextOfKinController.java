@@ -1,7 +1,6 @@
 package com.dayo.careround.patientservice.controllers;
 
 import com.dayo.careround.patientservice.dto.request.ConfirmVerificationRequest;
-import com.dayo.careround.patientservice.dto.request.NextOfKinConsentRequest;
 import com.dayo.careround.patientservice.dto.response.VerificationRequestedResponse;
 import com.dayo.careround.patientservice.security.CareRoundPrincipal;
 import com.dayo.careround.patientservice.services.NextOfKinVerificationService;
@@ -31,9 +30,8 @@ public class NextOfKinController {
     @PreAuthorize("hasRole('NURSE') or hasRole('DOCTOR') or hasRole('ADMIN')")
     public ResponseEntity<NextOfKinResponse> add(
             @PathVariable UUID patientPublicId,
-            @Valid @RequestBody AddNextOfKinRequest request,
-            @AuthenticationPrincipal CareRoundPrincipal principal) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(nextOfKinService.add(patientPublicId, request, principal.userId()));
+            @Valid @RequestBody AddNextOfKinRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(nextOfKinService.add(patientPublicId, request));
     }
 
     @GetMapping
@@ -41,24 +39,16 @@ public class NextOfKinController {
         return ResponseEntity.ok(nextOfKinService.listForPatient(patientPublicId));
     }
 
-    // Records what the contact said; withdrawing stops messages at once.
-    @PutMapping("/{nextOfKinId}/consent")
-    @PreAuthorize("hasRole('NURSE') or hasRole('DOCTOR') or hasRole('ADMIN')")
-    public ResponseEntity<NextOfKinResponse> consent(@PathVariable UUID patientPublicId, @PathVariable UUID nextOfKinId,
-                                                     @Valid @RequestBody NextOfKinConsentRequest request,
-                                                     @AuthenticationPrincipal CareRoundPrincipal principal) {
-        return ResponseEntity.ok(verificationService.recordConsent(patientPublicId, nextOfKinId, request.given(), principal.userId()));
-    }
-
     // Sends a one-time code to the contact's phone.
-    @PostMapping("/{nextOfKinId}/verification")
+    @PostMapping("/{nextOfKinId}/verification-code")
     @PreAuthorize("hasRole('NURSE') or hasRole('DOCTOR') or hasRole('ADMIN')")
     public ResponseEntity<VerificationRequestedResponse> requestVerification(@PathVariable UUID patientPublicId, @PathVariable UUID nextOfKinId,
                                                                              @AuthenticationPrincipal CareRoundPrincipal principal) {
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(verificationService.request(patientPublicId, nextOfKinId, principal.userId()));
     }
 
-    @PostMapping("/{nextOfKinId}/verification/confirm")
+    // PRD section 10: the code the contact read back. Their opt-in.
+    @PostMapping("/{nextOfKinId}/verify")
     @PreAuthorize("hasRole('NURSE') or hasRole('DOCTOR') or hasRole('ADMIN')")
     public ResponseEntity<NextOfKinResponse> confirmVerification(@PathVariable UUID patientPublicId, @PathVariable UUID nextOfKinId,
                                                                  @Valid @RequestBody ConfirmVerificationRequest request,
@@ -66,12 +56,21 @@ public class NextOfKinController {
         return ResponseEntity.ok(verificationService.confirm(patientPublicId, nextOfKinId, request.code(), principal.userId()));
     }
 
+    // The contact no longer wants messages.
+    @PostMapping("/{nextOfKinId}/revoke")
+    @PreAuthorize("hasRole('NURSE') or hasRole('DOCTOR') or hasRole('ADMIN')")
+    public ResponseEntity<NextOfKinResponse> revoke(@PathVariable UUID patientPublicId, @PathVariable UUID nextOfKinId,
+                                                    @AuthenticationPrincipal CareRoundPrincipal principal) {
+        return ResponseEntity.ok(verificationService.revoke(patientPublicId, nextOfKinId, principal.userId()));
+    }
+
     @DeleteMapping("/{nextOfKinId}")
     @PreAuthorize("hasRole('NURSE') or hasRole('DOCTOR') or hasRole('ADMIN')")
     public ResponseEntity<Void> remove(
             @PathVariable UUID patientPublicId,
-            @PathVariable UUID nextOfKinId) {
-        nextOfKinService.remove(patientPublicId, nextOfKinId);
+            @PathVariable UUID nextOfKinId,
+            @AuthenticationPrincipal CareRoundPrincipal principal) {
+        nextOfKinService.remove(patientPublicId, nextOfKinId, principal.userId());
         return ResponseEntity.noContent().build();
     }
 }

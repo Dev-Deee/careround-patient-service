@@ -72,7 +72,7 @@ public class PatientCensusGrpcService extends PatientCensusServiceGrpc.PatientCe
             return;
         } else {
             List<NextOfKin> kin = nextOfKinRepository.findByPatientIdOrderByPriorityOrderAsc(patient.getId());
-            // Only a contact who consented and verified the phone: nobody else's details leave this service.
+            // Only a verified contact who has not revoked: nobody else's details leave this service.
             NextOfKin primary = kin.stream().filter(NextOfKin::mayBeNotified).findFirst().orElse(null);
             if (primary == null) {
                 builder.setFound(false).setReason(kin.isEmpty() ? "NONE_RECORDED" : "NONE_VERIFIED");
@@ -96,9 +96,10 @@ public class PatientCensusGrpcService extends PatientCensusServiceGrpc.PatientCe
         if (verificationId == null) return;
         NextOfKinVerificationResponse.Builder builder = NextOfKinVerificationResponse.newBuilder();
         nextOfKinRepository.findByVerificationId(verificationId)
-                .filter(kin -> kin.hasConsented() && clock.instant().isBefore(kin.getVerificationExpiresAt()))
+                .filter(kin -> clock.instant().isBefore(kin.getVerificationExpiresAt()))
                 .ifPresent(kin -> codeStore.get(verificationId)
-                        .ifPresent(code -> builder.setFound(true).setPhone(kin.getPhone()).setCode(code)));
+                        .ifPresent(code -> builder.setFound(true).setPhone(kin.getPhone()).setCode(code)
+                                .setLanguagePreference(kin.getLanguagePreference() != null ? kin.getLanguagePreference() : "")));
         responseObserver.onNext(builder.build());
         responseObserver.onCompleted();
     }

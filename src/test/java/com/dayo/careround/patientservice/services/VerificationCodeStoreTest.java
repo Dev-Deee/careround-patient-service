@@ -31,6 +31,8 @@ class VerificationCodeStoreTest {
         assertThat(keys.getValue()).hasSize(1).allSatisfy(k -> assertThat(k).startsWith("nok-verification-sent:").doesNotContain("8031234567"));
         // The TTL is repaired whenever it is missing, not only at the first count.
         assertThat(VerificationCodeStore.RESERVE.getScriptAsString()).contains("'TTL'").contains("'EXPIRE'").contains("'DECR'");
+        store.release(PHONE);
+        verify(redis).execute(VerificationCodeStore.RELEASE, keys.getValue());
     }
 
     @Test

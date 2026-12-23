@@ -53,6 +53,11 @@ public class VerificationCodeStore {
             if n > tonumber(ARGV[1]) then redis.call('DECR', KEYS[1]) return 0 end
             return 1""", Long.class);
 
+    // Never below zero, and never creates a counter: the window may have ended since the reservation.
+    static final RedisScript<Long> RELEASE = RedisScript.of("""
+            if tonumber(redis.call('GET', KEYS[1]) or '0') > 0 then return redis.call('DECR', KEYS[1]) end
+            return 0""", Long.class);
+
     // Takes one of the phone number's codes for the day, over all contacts: deleting and adding a contact again does not
     // reset it. False when none is left.
     public boolean reserve(String phone, int perDay) {
@@ -67,7 +72,7 @@ public class VerificationCodeStore {
     // For a request that was refused after all. Best effort: at worst the number has one code less today.
     public void release(String phone) {
         try {
-            redis.opsForValue().decrement(phoneKey(phone));
+            redis.execute(RELEASE, List.of(phoneKey(phone)));
         } catch (DataAccessException e) {
             log.debug("A reserved verification was not given back: Redis is unavailable");
         }

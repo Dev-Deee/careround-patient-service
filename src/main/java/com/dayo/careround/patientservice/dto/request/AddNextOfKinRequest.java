@@ -11,6 +11,5 @@ public record AddNextOfKinRequest(
         @NotBlank String phone,
         @Email(regexp = "^$|^[^@\\s]+@[^@\\s]+\\.[^@\\s.]+$") String email,
         @NotNull NextOfKinRelationship relationship,
-        String languagePreference,
-        Boolean consent // the contact agreed to be contacted; absent means not asked yet
+        String languagePreference
 ) {}

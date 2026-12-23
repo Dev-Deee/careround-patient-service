@@ -1,5 +1,6 @@
 package com.dayo.careround.patientservice.grpc;
 
+import com.dayo.careround.patientservice.data.models.enums.ConsentStatus;
 import com.dayo.careround.patientservice.data.models.NextOfKin;
 import com.dayo.careround.patientservice.data.models.Patient;
 import com.dayo.careround.patientservice.data.repositories.NextOfKinRepository;
@@ -31,13 +32,14 @@ class NextOfKinGrpcTest {
     private final PatientCensusGrpcService service = new PatientCensusGrpcService(patients, kins, codes, Clock.fixed(NOW, ZoneOffset.UTC));
     private final Patient patient = new Patient();
 
-    private static NextOfKin kin(String phone, Boolean consent, boolean verified) {
+    private static NextOfKin kin(String phone, ConsentStatus status, boolean revoked) {
         NextOfKin k = new NextOfKin();
         k.setFirstName("A");
         k.setLastName("B");
         k.setPhone(phone);
-        k.setConsentGiven(consent);
-        k.setPhoneVerifiedAt(verified ? NOW : null);
+        k.setConsentStatus(status);
+        k.setVerifiedAt(status == ConsentStatus.VERIFIED ? NOW : null);
+        k.setRevokedAt(revoked ? NOW : null);
         return k;
     }
 
@@ -52,22 +54,22 @@ class NextOfKinGrpcTest {
     }
 
     @Test
-    void theFirstContactWhoConsentedAndVerifiedIsReturned() {
-        assertThat(primary(kin("+1", null, true), kin("+2", true, false), kin("+3", false, true), kin("+4", true, true)).getPhone()).isEqualTo("+4");
+    void theFirstVerifiedContactWhoHasNotRevokedIsReturned() {
+        assertThat(primary(kin("+1", null, false), kin("+2", ConsentStatus.PENDING, false), kin("+3", ConsentStatus.VERIFIED, true), kin("+4", ConsentStatus.VERIFIED, false)).getPhone()).isEqualTo("+4");
     }
 
     @Test
     void nobodyElsesDetailsAreReturned() {
-        NextOfKinResponse reply = primary(kin("+1", true, false), kin("+2", false, true));
+        NextOfKinResponse reply = primary(kin("+1", ConsentStatus.PENDING, false), kin("+2", ConsentStatus.REVOKED, true));
         assertThat(reply.getFound()).isFalse();
         assertThat(reply.getReason()).isEqualTo("NONE_VERIFIED");
         assertThat(reply.getPhone() + reply.getFirstName() + reply.getLastName()).isEmpty();
         assertThat(primary().getReason()).isEqualTo("NONE_RECORDED");
     }
 
-    private NextOfKinVerificationResponse verification(Boolean consent, Instant expires) {
+    private NextOfKinVerificationResponse verification(Instant expires) {
         UUID id = UUID.randomUUID();
-        NextOfKin k = kin("+4", consent, false);
+        NextOfKin k = kin("+4", null, false);
         k.setVerificationExpiresAt(expires);
         when(kins.findByVerificationId(id)).thenReturn(Optional.of(k));
         when(codes.get(id)).thenReturn(Optional.of("012345"));
@@ -79,9 +81,8 @@ class NextOfKinGrpcTest {
     }
 
     @Test
-    void aCodeIsHandedOutOnlyWhileItIsOpenAndConsentStands() {
-        assertThat(verification(true, NOW.plusSeconds(60)).getCode()).isEqualTo("012345");
-        assertThat(verification(true, NOW).getFound()).isFalse();
-        assertThat(verification(false, NOW.plusSeconds(60)).getCode()).isEmpty();
+    void aCodeIsHandedOutOnlyWhileItIsOpen() {
+        assertThat(verification(NOW.plusSeconds(60)).getCode()).isEqualTo("012345");
+        assertThat(verification(NOW).getFound()).isFalse();
     }
 }

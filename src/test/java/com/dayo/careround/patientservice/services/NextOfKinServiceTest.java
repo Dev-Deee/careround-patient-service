@@ -1,5 +1,6 @@
 package com.dayo.careround.patientservice.services;
 
+import com.dayo.careround.patientservice.data.models.enums.ConsentStatus;
 import com.dayo.careround.patientservice.data.models.NextOfKin;
 import com.dayo.careround.patientservice.data.models.Patient;
 import com.dayo.careround.patientservice.data.models.enums.NextOfKinRelationship;
@@ -14,41 +15,42 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 class NextOfKinServiceTest {
 
-    private static AddNextOfKinRequest request(String email, Boolean consent) {
-        return new AddNextOfKinRequest("A", "B", "0803 123 4567", email, NextOfKinRelationship.CHILD, null, consent);
+    private static AddNextOfKinRequest request(String email) {
+        return new AddNextOfKinRequest("A", "B", "0803 123 4567", email, NextOfKinRelationship.CHILD, null);
     }
 
     @Test
-    void thePhoneIsNormalisedAndConsentIsRecordedWithWhoAndWhen() {
+    void aNewContactIsNormalisedAndPendingAndRemovingOneClosesTheConsent() {
         PatientRepository patients = mock(PatientRepository.class);
         Patient patient = new Patient();
-        UUID staff = UUID.randomUUID();
         when(patients.findByPublicId(patient.getPublicId())).thenReturn(Optional.of(patient));
         NextOfKinRepository kins = mock(NextOfKinRepository.class);
-        NextOfKinService service = new NextOfKinService(kins, patients);
+        NextOfKinVerificationService verification = mock(NextOfKinVerificationService.class);
+        NextOfKinService service = new NextOfKinService(kins, patients, verification);
 
-        var added = service.add(patient.getPublicId(), request("", true), staff);
+        var added = service.add(patient.getPublicId(), request(""));
         assertThat(added.phone()).isEqualTo("+2348031234567");
         assertThat(added.email()).isNull();
-        assertThat(added.consentGiven()).isTrue();
-        assertThat(added.consentAt()).isNotNull();
-        assertThat(added.phoneVerified()).isFalse();
-        verify(kins).save(argThat(k -> staff.equals(k.getConsentRecordedBy())));
+        assertThat(added.consentStatus()).isEqualTo(ConsentStatus.PENDING);
 
-        var unasked = service.add(patient.getPublicId(), request(null, null), staff);
-        assertThat(unasked.consentGiven()).isFalse();
-        assertThat(unasked.consentAt()).isNull();
+        NextOfKin kin = new NextOfKin();
+        kin.setId(UUID.randomUUID());
+        UUID staff = UUID.randomUUID();
+        when(kins.findByPatientIdOrderByPriorityOrderAsc(any())).thenReturn(java.util.List.of(kin));
+        service.remove(patient.getPublicId(), kin.getId(), staff);
+        verify(verification).closeConsent(kin.getId(), staff);
     }
 
     @Test
     void emailsAreChecked() {
         try (var factory = Validation.buildDefaultValidatorFactory()) {
-            for (String ok : new String[]{"", "ada@host.test", "a.b+c@mail.host.test"}) assertThat(factory.getValidator().validate(request(ok, null))).as(ok).isEmpty();
-            for (String bad : new String[]{"ada", "ada@host", "a b@host.test", "ada@host."}) assertThat(factory.getValidator().validate(request(bad, null))).as(bad).isNotEmpty();
+            for (String ok : new String[]{"", "ada@host.test", "a.b+c@mail.host.test"}) assertThat(factory.getValidator().validate(request(ok))).as(ok).isEmpty();
+            for (String bad : new String[]{"ada", "ada@host", "a b@host.test", "ada@host."}) assertThat(factory.getValidator().validate(request(bad))).as(bad).isNotEmpty();
         }
     }
 

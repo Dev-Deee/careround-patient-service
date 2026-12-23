@@ -1,5 +1,10 @@
 package com.dayo.careround.patientservice.services;
 
+import com.dayo.careround.patientservice.data.models.ConsentRecord;
+import com.dayo.careround.patientservice.data.models.enums.ConsentMethod;
+import com.dayo.careround.patientservice.data.models.enums.ConsentPurpose;
+import com.dayo.careround.patientservice.data.models.enums.ConsentStatus;
+import com.dayo.careround.patientservice.data.repositories.ConsentRecordRepository;
 import com.dayo.careround.patientservice.data.models.NextOfKin;
 import com.dayo.careround.patientservice.data.models.OutboxEvent;
 import com.dayo.careround.patientservice.data.models.Patient;
@@ -32,8 +37,8 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Consent and phone verification of a next of kin. Only a contact who consented and confirmed the code sent to their
- * phone is ever notified (see PatientCensusGrpcService). The event carries ids; the code waits in Redis and is stored
+ * Consent of a next of kin to family messages: reading back the code sent to their phone is the opt-in. Only a verified
+ * contact who has not revoked is ever notified (see PatientCensusGrpcService). The event carries ids; the code waits in Redis and is stored
  * here only as a hash.
  */
 @Slf4j
@@ -48,6 +53,7 @@ public class NextOfKinVerificationService {
 
     private final NextOfKinRepository nextOfKinRepository;
     private final PatientRepository patientRepository;
+    private final ConsentRecordRepository consentRecordRepository;
     private final OutboxEventRepository outboxEventRepository;
     private final VerificationCodeStore codeStore;
     private final TransactionTemplate transactionTemplate;
@@ -67,19 +73,29 @@ public class NextOfKinVerificationService {
     @Value("${app.nok.verification.max-per-phone-per-day:10}")
     private int maxPerPhonePerDay = 10;
 
-    public NextOfKinResponse recordConsent(UUID patientPublicId, UUID nextOfKinId, boolean given, UUID staffId) {
+    // Stops messages at once, and voids a code still on its way. Repeating it changes nothing.
+    public NextOfKinResponse revoke(UUID patientPublicId, UUID nextOfKinId, UUID staffId) {
         UUID patientId = patientId(patientPublicId);
         return transactionTemplate.execute(tx -> {
             NextOfKin kin = lock(nextOfKinId, patientId);
-            kin.setConsentGiven(given);
-            kin.setConsentAt(clock.instant());
-            kin.setConsentRecordedBy(staffId);
-            if (!given) {
-                kin.clearVerification(); // a code still on its way must not work, or be sent
+            if (kin.getConsentStatus() != ConsentStatus.REVOKED) {
+                kin.setConsentStatus(ConsentStatus.REVOKED);
+                kin.setRevokedAt(clock.instant());
+                kin.clearVerification();
+                nextOfKinRepository.save(kin);
+                closeConsent(nextOfKinId, staffId);
+                log.info("AUDIT consent of next of kin {} revoked by {}", nextOfKinId, staffId);
             }
-            nextOfKinRepository.save(kin);
-            log.info("AUDIT consent of next of kin {} recorded as {} by {}", nextOfKinId, given, staffId);
             return PatientMapper.toNextOfKinResponse(kin);
+        });
+    }
+
+    // Inside the caller's transaction. Also when the contact is removed: the record stays, closed.
+    void closeConsent(UUID nextOfKinId, UUID staffId) {
+        consentRecordRepository.findBySubjectAndPurposeAndRevokedAtIsNull(nextOfKinId, ConsentPurpose.FAMILY_NOTIFICATIONS).forEach(c -> {
+            c.setRevokedAt(clock.instant());
+            c.setRevokedBy(staffId);
+            consentRecordRepository.save(c);
         });
     }
 
@@ -115,11 +131,8 @@ public class NextOfKinVerificationService {
                                                String hash, UUID staffId) {
         NextOfKin kin = lock(nextOfKinId, patientId);
         Instant now = clock.instant();
-        if (!kin.hasConsented()) {
-            throw new VerificationConflictException("Record the contact's consent before verifying the phone number");
-        }
-        if (kin.getPhoneVerifiedAt() != null) {
-            throw new VerificationConflictException("This phone number is already verified");
+        if (kin.mayBeNotified()) {
+            throw new VerificationConflictException("This contact is already verified");
         }
         if (kin.getVerificationSentAt() != null && now.isBefore(kin.getVerificationSentAt().plus(resendAfter))) {
             throw new VerificationLimitException("A code was sent moments ago, please wait before asking for another");
@@ -164,10 +177,20 @@ public class NextOfKinVerificationService {
                 return new Outcome(null, null, maxAttempts - kin.getVerificationAttempts());
             }
             UUID used = kin.getVerificationId();
-            kin.setPhoneVerifiedAt(clock.instant());
+            Instant now = clock.instant();
+            kin.setConsentStatus(ConsentStatus.VERIFIED);
+            kin.setVerifiedAt(now);
+            kin.setRevokedAt(null); // a revoked contact may opt in again; the old record keeps its dates
             kin.clearVerification();
             nextOfKinRepository.save(kin);
-            log.info("AUDIT phone of next of kin {} verified, code entered by {}", nextOfKinId, staffId);
+            ConsentRecord consent = new ConsentRecord();
+            consent.setSubject(nextOfKinId);
+            consent.setPurpose(ConsentPurpose.FAMILY_NOTIFICATIONS);
+            consent.setGrantedAt(now);
+            consent.setMethod(ConsentMethod.ONE_TIME_CODE);
+            consent.setRecordedBy(staffId);
+            consentRecordRepository.save(consent);
+            log.info("AUDIT next of kin {} verified and consented, code entered by {}", nextOfKinId, staffId);
             return new Outcome(PatientMapper.toNextOfKinResponse(kin), used, 0);
         });
         // Thrown only now: inside the transaction it would roll the counted attempt back and allow endless guessing.

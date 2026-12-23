@@ -1,5 +1,6 @@
 package com.dayo.careround.patientservice.dto.response;
 
+import com.dayo.careround.patientservice.data.models.enums.ConsentStatus;
 import com.dayo.careround.patientservice.data.models.enums.NextOfKinRelationship;
 
 import java.time.Instant;
@@ -15,8 +16,7 @@ public record NextOfKinResponse(
         String languagePreference,
         Instant createdAt,
         int priorityOrder,
-        boolean consentGiven,
-        Instant consentAt,
-        boolean phoneVerified,
-        Instant phoneVerifiedAt
+        ConsentStatus consentStatus,
+        Instant verifiedAt,
+        Instant revokedAt
 ) {}

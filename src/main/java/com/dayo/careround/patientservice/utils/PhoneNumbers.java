@@ -19,7 +19,8 @@ public final class PhoneNumbers {
         if (s.startsWith("+" + defaultCountryCode + "0")) {
             s = "+" + defaultCountryCode + s.substring(defaultCountryCode.length() + 2);
         }
-        if (!s.matches("\\+[1-9][0-9]{7,14}")) {
+        // Nigerian numbers have 7 to 10 digits after +234 (mobiles 10); others are checked against E.164 only.
+        if (!s.matches(s.startsWith("+234") ? "\\+234[1-9][0-9]{6,9}" : "\\+[1-9][0-9]{7,14}")) {
             throw new BadRequestException("phone: must be a valid number, e.g. 08031234567 or +2348031234567");
         }
         return s;

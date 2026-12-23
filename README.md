@@ -83,15 +83,16 @@ Clients reach the REST API through the gateway on `http://localhost:8080`; the s
 
 ## Next-of-kin consent and verification (11a)
 
-Family messages go only to the first contact, by priority, who **consented** and **verified** their phone. Contacts from
-before 11a have neither, so they are not messaged until staff record both.
+Family messages go only to the first contact, by priority, who is `VERIFIED` and has not revoked. Contacts from before 11a
+are `PENDING`, so they are not messaged until they are verified. Endpoints for NURSE, DOCTOR and ADMIN:
 
-| Endpoint (NURSE, DOCTOR, ADMIN) | Does |
+| Endpoint | Does |
 |---|---|
-| `POST .../next-of-kin` | `phone` is stored as E.164 (`0803…` gets `app.phone.default-country-code`); optional `consent`. |
-| `PUT .../next-of-kin/{id}/consent` `{"given": true}` | Records consent or its withdrawal, which stops messages at once and voids an open code. |
-| `POST .../next-of-kin/{id}/verification` | 202: sends a 6-digit code by SMS. 409 without consent or if already verified; 429 after one a minute, five a day per contact or ten a day per phone number; 503 if Redis is down. |
-| `POST .../next-of-kin/{id}/verification/confirm` `{"code": "…"}` | 200 when right; 400 when wrong; 409 after five wrong codes or ten minutes. |
+| `POST .../next-of-kin` | `phone` is stored as E.164 (`0803…` gets `app.phone.default-country-code`). The contact starts `PENDING`. |
+| `POST .../next-of-kin/{id}/verification-code` | 202: sends a 6-digit code by SMS. 409 if already verified or the stored number is not E.164; 429 after one a minute, five a day per contact or ten a day per phone number; 503 if Redis is down. |
+| `POST .../next-of-kin/{id}/verify` `{"code": "…"}` | The code the contact read back, which is their opt-in: `VERIFIED`. 400 when wrong; 409 after five wrong codes, ten minutes or one use. |
+| `POST .../next-of-kin/{id}/revoke` | `REVOKED`: messages stop at once and an open code is void. The contact can be verified again later. |
 
-`NOK_VERIFICATION_REQUESTED` carries ids only. The code waits in Redis for at most ten minutes, notification-service fetches
-it over gRPC (`GetNextOfKinVerification`), and only a BCrypt hash is stored here. It is never logged or returned to staff.
+Each opt-in is a row in `consent_records` (`subject`, `purpose`, `grantedAt`, `revokedAt`, `method`), kept after the contact
+is removed. `NOK_VERIFICATION_REQUESTED` carries ids only. The code waits in Redis for at most ten minutes, notification-service
+fetches it over gRPC (`GetNextOfKinVerification`), and only a BCrypt hash is stored here. It is never logged or returned.

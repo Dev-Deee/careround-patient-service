@@ -1,5 +1,11 @@
 package com.dayo.careround.patientservice.services;
 
+import com.dayo.careround.patientservice.data.models.ConsentRecord;
+import com.dayo.careround.patientservice.data.models.enums.ConsentMethod;
+import com.dayo.careround.patientservice.data.models.enums.ConsentPurpose;
+import com.dayo.careround.patientservice.data.models.enums.ConsentStatus;
+import com.dayo.careround.patientservice.data.repositories.ConsentRecordRepository;
+import java.util.List;
 import com.dayo.careround.patientservice.data.models.NextOfKin;
 import com.dayo.careround.patientservice.data.models.OutboxEvent;
 import com.dayo.careround.patientservice.data.models.Patient;
@@ -37,11 +43,12 @@ class NextOfKinVerificationServiceTest {
 
     private final NextOfKinRepository kins = mock(NextOfKinRepository.class);
     private final PatientRepository patients = mock(PatientRepository.class);
+    private final ConsentRecordRepository consents = mock(ConsentRecordRepository.class);
     private final OutboxEventRepository outbox = mock(OutboxEventRepository.class);
     private final VerificationCodeStore codes = mock(VerificationCodeStore.class);
     private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
     private final Clock clock = mock(Clock.class);
-    private final NextOfKinVerificationService service = new NextOfKinVerificationService(kins, patients, outbox, codes,
+    private final NextOfKinVerificationService service = new NextOfKinVerificationService(kins, patients, consents, outbox, codes,
             new TransactionTemplate(transactions), clock);
     private final Patient patient = new Patient();
     private final NextOfKin kin = new NextOfKin();
@@ -53,7 +60,6 @@ class NextOfKinVerificationServiceTest {
         kin.setId(UUID.randomUUID());
         kin.setPatientId(patient.getId());
         kin.setPhone(PHONE);
-        kin.setConsentGiven(true);
         when(codes.reserve(any(), anyInt())).thenReturn(true);
         when(clock.instant()).thenAnswer(i -> now);
         when(patients.findByPublicId(patient.getPublicId())).thenReturn(Optional.of(patient));
@@ -106,7 +112,8 @@ class NextOfKinVerificationServiceTest {
         verify(transactions, times(5)).commit(any());
         verify(transactions, never()).rollback(any());
         assertThatThrownBy(() -> confirm(code)).isInstanceOf(VerificationConflictException.class).hasMessageContaining("Too many");
-        assertThat(kin.getPhoneVerifiedAt()).isNull();
+        assertThat(kin.mayBeNotified()).isFalse();
+        verify(consents, never()).save(any());
     }
 
     @Test
@@ -117,13 +124,11 @@ class NextOfKinVerificationServiceTest {
     }
 
     @Test
-    void noCodeWithoutConsentOrForAVerifiedPhone() {
-        kin.setConsentGiven(null);
+    void noCodeForAVerifiedContact() {
+        kin.setConsentStatus(ConsentStatus.VERIFIED);
+        kin.setVerifiedAt(now);
         assertThatThrownBy(this::requestCode).isInstanceOf(VerificationConflictException.class);
-        kin.setConsentGiven(true);
-        kin.setPhoneVerifiedAt(now);
-        assertThatThrownBy(this::requestCode).isInstanceOf(VerificationConflictException.class);
-        verify(codes, times(2)).remove(any()); // nothing is left waiting in Redis
+        verify(codes).remove(any()); // nothing is left waiting in Redis
         verifyNoInteractions(outbox);
     }
 
@@ -140,13 +145,36 @@ class NextOfKinVerificationServiceTest {
     }
 
     @Test
-    void withdrawingConsentVoidsTheOpenCodeAndStopsMessages() {
+    void verifyingRecordsTheConsentAndRevokingClosesIt() {
+        confirm(requestCode());
+        ArgumentCaptor<ConsentRecord> saved = ArgumentCaptor.forClass(ConsentRecord.class);
+        verify(consents).save(saved.capture());
+        ConsentRecord consent = saved.getValue();
+        assertThat(consent.getSubject()).isEqualTo(kin.getId());
+        assertThat(consent.getGrantedAt()).isEqualTo(now);
+        assertThat(consent.getMethod()).isEqualTo(ConsentMethod.ONE_TIME_CODE);
+        assertThat(consent.getRecordedBy()).isEqualTo(STAFF);
+
+        when(consents.findBySubjectAndPurposeAndRevokedAtIsNull(kin.getId(), ConsentPurpose.FAMILY_NOTIFICATIONS)).thenReturn(List.of(consent));
+        now = now.plusSeconds(60);
+        service.revoke(patient.getPublicId(), kin.getId(), STAFF);
+        assertThat(kin.mayBeNotified()).isFalse();
+        assertThat(consent.getRevokedAt()).isEqualTo(now);
+        Instant first = kin.getRevokedAt();
+        now = now.plusSeconds(60);
+        service.revoke(patient.getPublicId(), kin.getId(), STAFF);
+        assertThat(kin.getRevokedAt()).isEqualTo(first);
+
+        confirm(requestCode()); // may opt in again
+        assertThat(kin.mayBeNotified()).isTrue();
+    }
+
+    @Test
+    void revokingVoidsACodeOnItsWay() {
         String code = requestCode();
-        service.recordConsent(patient.getPublicId(), kin.getId(), false, STAFF);
+        service.revoke(patient.getPublicId(), kin.getId(), STAFF);
         assertThat(kin.getVerificationId()).isNull();
         assertThatThrownBy(() -> confirm(code)).isInstanceOf(VerificationConflictException.class);
-        kin.setPhoneVerifiedAt(now);
-        assertThat(kin.mayBeNotified()).isFalse();
     }
 
     @Test
@@ -160,6 +188,7 @@ class NextOfKinVerificationServiceTest {
         now = now.plus(Duration.ofMinutes(2));
         doThrow(new CodeStoreUnavailableException("down")).when(codes).put(any(), any(), any());
         assertThatThrownBy(() -> service.request(patient.getPublicId(), kin.getId(), STAFF)).isInstanceOf(CodeStoreUnavailableException.class);
+        verify(codes).release(PHONE);
         verifyNoInteractions(transactions, outbox);
     }
 
