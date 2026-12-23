@@ -4,6 +4,7 @@ import com.dayo.careround.patientservice.data.models.enums.PatientStatus;
 import jakarta.persistence.*;
 import lombok.Data;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.Period;
 import java.util.UUID;
@@ -26,10 +27,12 @@ public class Patient {
     @Column(nullable = false)
     private String lastName;
 
-    @Column(nullable = false)
+    // Null once discharged: the bed is released (dischargedFromWardId keeps the ward). Existing databases need
+    // ALTER TABLE patients ALTER COLUMN ward_id / bed_number DROP NOT NULL; ddl-auto=update does not relax them.
+    @Column
     private UUID wardId;
 
-    @Column(nullable = false)
+    @Column
     private String bedNumber;
 
     @Column
@@ -47,6 +50,22 @@ public class Patient {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private PatientStatus status;
+
+    // When the current admission started. Null for patients created before Phase 10c: no lower bound for the note.
+    @Column
+    private Instant admittedAt;
+
+    @Column
+    private Instant dischargedAt;
+
+    @Column
+    private UUID dischargedBy; // the discharging doctor's token sub
+
+    @Column
+    private UUID dischargedFromWardId;
+
+    @Column
+    private UUID dischargeNoteId; // the COMMITTED DISCHARGE note in round-service that satisfied FR-4.1
 
     // Computed, never persisted — age changes with time and must never go stale in storage
     @Transient

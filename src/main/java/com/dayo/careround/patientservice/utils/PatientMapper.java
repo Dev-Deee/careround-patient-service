@@ -37,7 +37,12 @@ public class PatientMapper {
                 patient.getPhoto(),
                 patient.getDateOfBirth(),
                 patient.getAge(),
-                patient.getStatus()
+                patient.getStatus(),
+                patient.getAdmittedAt(),
+                patient.getDischargedAt(),
+                patient.getDischargedBy(),
+                patient.getDischargedFromWardId(),
+                patient.getDischargeNoteId()
         );
     }
 

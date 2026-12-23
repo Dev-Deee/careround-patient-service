@@ -39,9 +39,11 @@ public class PatientCensusGrpcService extends PatientCensusServiceGrpc.PatientCe
         UUID publicId = parseId(request.getPatientId(), "patient_id", responseObserver);
         if (publicId == null) return;
         // ward_id lets callers (e.g. emergency declare) scope events to the patient's ward without a second call.
-        // Empty when the patient does not exist.
+        // Empty when the patient does not exist, and when discharged (the bed is released; status says DISCHARGED).
         PatientExistsResponse response = patientRepository.findByPublicId(publicId)
-                .map(p -> PatientExistsResponse.newBuilder().setExists(true).setWardId(p.getWardId().toString()).build())
+                .map(p -> PatientExistsResponse.newBuilder().setExists(true)
+                        .setWardId(p.getWardId() != null ? p.getWardId().toString() : "")
+                        .setStatus(p.getStatus().name()).build())
                 .orElseGet(() -> PatientExistsResponse.newBuilder().setExists(false).build());
 
         responseObserver.onNext(response);
