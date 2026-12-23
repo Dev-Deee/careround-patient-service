@@ -204,7 +204,7 @@ public class NextOfKinVerificationService {
     // Ids and times only: no phone number, name or code.
     static OutboxEvent event(UUID patientPublicId, UUID nextOfKinId, UUID verificationId, Instant now) {
         OutboxEvent event = new OutboxEvent();
-        event.setIdempotencyKey("nok-verification:" + verificationId);
+        event.setIdempotencyKey("nok-code-requested:" + UUID.randomUUID()); // consumers log this key: not the id that fetches the code
         event.setEventType(EVENT_TYPE);
         event.setStatus(OutboxStatus.PENDING);
         try {
