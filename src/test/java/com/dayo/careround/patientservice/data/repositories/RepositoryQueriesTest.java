@@ -28,4 +28,11 @@ class RepositoryQueriesTest {
             assertThatCode(() -> factory.getRepository(ConsentRecordRepository.class)).doesNotThrowAnyException();
         }
     }
+
+    @Test
+    void aContactIsLockedBeforeItsCodeOrConsentChanges() throws Exception {
+        org.springframework.data.jpa.repository.Lock lock = NextOfKinRepository.class
+                .getMethod("findForUpdate", java.util.UUID.class, java.util.UUID.class).getAnnotation(org.springframework.data.jpa.repository.Lock.class);
+        org.assertj.core.api.Assertions.assertThat(lock.value()).isEqualTo(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+    }
 }

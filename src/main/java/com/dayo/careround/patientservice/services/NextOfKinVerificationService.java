@@ -152,7 +152,7 @@ public class NextOfKinVerificationService {
         kin.setVerificationAttempts(0);
         nextOfKinRepository.save(kin);
         outboxEventRepository.save(event(patientPublicId, nextOfKinId, verificationId, now));
-        log.info("AUDIT verification {} of next of kin {} requested by {}", verificationId, nextOfKinId, staffId);
+        log.info("AUDIT verification of next of kin {} requested by {}", nextOfKinId, staffId); // not its id: that fetches the code
         return new VerificationRequestedResponse(nextOfKinId, kin.getVerificationExpiresAt());
     }
 
