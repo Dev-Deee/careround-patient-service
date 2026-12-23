@@ -26,7 +26,7 @@ class PatientCensusGrpcServiceTest {
         when(patients.findByPublicId(p.getPublicId())).thenReturn(Optional.of(p));
         StreamObserver<PatientExistsResponse> observer = mock(StreamObserver.class);
 
-        new PatientCensusGrpcService(patients, mock(NextOfKinRepository.class))
+        new PatientCensusGrpcService(patients, mock(NextOfKinRepository.class), mock(com.dayo.careround.patientservice.services.VerificationCodeStore.class), java.time.Clock.systemUTC())
                 .patientExists(PatientExistsRequest.newBuilder().setPatientId(p.getPublicId().toString()).build(), observer);
 
         ArgumentCaptor<PatientExistsResponse> reply = ArgumentCaptor.forClass(PatientExistsResponse.class);

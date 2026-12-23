@@ -14,5 +14,9 @@ public record NextOfKinResponse(
         NextOfKinRelationship relationship,
         String languagePreference,
         Instant createdAt,
-        int priorityOrder
+        int priorityOrder,
+        boolean consentGiven,
+        Instant consentAt,
+        boolean phoneVerified,
+        Instant phoneVerifiedAt
 ) {}

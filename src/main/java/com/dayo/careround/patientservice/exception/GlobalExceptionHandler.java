@@ -51,6 +51,21 @@ public class GlobalExceptionHandler {
         return buildResponse(HttpStatus.NOT_FOUND, ex.getMessage());
     }
 
+    @ExceptionHandler(VerificationConflictException.class)
+    public ResponseEntity<Map<String, Object>> handleVerificationConflict(VerificationConflictException ex) {
+        return buildResponse(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
+    @ExceptionHandler(VerificationLimitException.class)
+    public ResponseEntity<Map<String, Object>> handleVerificationLimit(VerificationLimitException ex) {
+        return buildResponse(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage());
+    }
+
+    @ExceptionHandler(CodeStoreUnavailableException.class)
+    public ResponseEntity<Map<String, Object>> handleCodeStoreUnavailable(CodeStoreUnavailableException ex) {
+        return buildResponse(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage());
+    }
+
     @ExceptionHandler(InvalidPriorityOrderException.class)
     public ResponseEntity<Map<String, Object>> handleInvalidPriorityOrder(InvalidPriorityOrderException ex) {
         return buildResponse(HttpStatus.CONFLICT, ex.getMessage());

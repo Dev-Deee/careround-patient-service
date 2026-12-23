@@ -80,3 +80,18 @@ Needs the root `docker-compose.yml` stack (Postgres, Kafka, Redis) and a `.env`.
 ```
 
 Clients reach the REST API through the gateway on `http://localhost:8080`; the service port also works directly.
+
+## Next-of-kin consent and verification (11a)
+
+Family messages go only to the first contact, by priority, who **consented** and **verified** their phone. Contacts from
+before 11a have neither, so they are not messaged until staff record both.
+
+| Endpoint (NURSE, DOCTOR, ADMIN) | Does |
+|---|---|
+| `POST .../next-of-kin` | `phone` is stored as E.164 (`0803…` gets `app.phone.default-country-code`); optional `consent`. |
+| `PUT .../next-of-kin/{id}/consent` `{"given": true}` | Records consent or its withdrawal, which stops messages at once and voids an open code. |
+| `POST .../next-of-kin/{id}/verification` | 202: sends a 6-digit code by SMS. 409 without consent or if already verified; 429 after one a minute or five a day; 503 if Redis is down. |
+| `POST .../next-of-kin/{id}/verification/confirm` `{"code": "…"}` | 200 when right; 400 when wrong; 409 after five wrong codes or ten minutes. |
+
+`NOK_VERIFICATION_REQUESTED` carries ids only. The code waits in Redis for at most ten minutes, notification-service fetches
+it over gRPC (`GetNextOfKinVerification`), and only a BCrypt hash is stored here. It is never logged or returned to staff.
