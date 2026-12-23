@@ -26,6 +26,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
@@ -53,6 +54,7 @@ class NextOfKinVerificationServiceTest {
         kin.setPatientId(patient.getId());
         kin.setPhone(PHONE);
         kin.setConsentGiven(true);
+        when(codes.reserve(any(), anyInt())).thenReturn(true);
         when(clock.instant()).thenAnswer(i -> now);
         when(patients.findByPublicId(patient.getPublicId())).thenReturn(Optional.of(patient));
         when(kins.findById(kin.getId())).thenReturn(Optional.of(kin));
@@ -164,11 +166,12 @@ class NextOfKinVerificationServiceTest {
     @Test
     void thePerNumberLimitOutlivesTheContactAndOnlySentCodesCount() {
         requestCode();
-        verify(codes).countSentTo(PHONE);
+        verify(codes).reserve(PHONE, 10);
+        verify(codes, never()).release(any());
         assertThatThrownBy(this::requestCode).isInstanceOf(VerificationLimitException.class);
-        verify(codes, times(1)).countSentTo(PHONE);
+        verify(codes, times(1)).release(PHONE);
         now = now.plus(Duration.ofMinutes(5));
-        when(codes.sentTo(PHONE)).thenReturn(10);
+        when(codes.reserve(PHONE, 10)).thenReturn(false);
         assertThatThrownBy(this::requestCode).isInstanceOf(VerificationLimitException.class).hasMessageContaining("phone number");
     }
 

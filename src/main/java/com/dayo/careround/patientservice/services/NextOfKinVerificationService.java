@@ -91,7 +91,7 @@ public class NextOfKinVerificationService {
         if (!phone.matches("\\+[1-9][0-9]{7,14}")) {
             throw new VerificationConflictException("This phone number is not in international format: remove the contact and add it again");
         }
-        if (codeStore.sentTo(phone) >= maxPerPhonePerDay) {
+        if (!codeStore.reserve(phone, maxPerPhonePerDay)) {
             throw new VerificationLimitException("Too many codes were sent to this phone number today");
         }
         UUID verificationId = UUID.randomUUID();
@@ -99,14 +99,14 @@ public class NextOfKinVerificationService {
         String hash = encoder.encode(code);
         // Before the transaction: Redis is never called while the row is locked. Nothing refers to this entry until
         // the transaction commits, and a refusal removes it.
-        codeStore.put(verificationId, code, ttl);
         try {
+            codeStore.put(verificationId, code, ttl);
             VerificationRequestedResponse opened = transactionTemplate.execute(
                     tx -> open(nextOfKinId, patientId, patientPublicId, verificationId, hash, staffId));
-            codeStore.countSentTo(phone);
             return opened;
         } catch (RuntimeException e) {
             codeStore.remove(verificationId);
+            codeStore.release(phone);
             throw e;
         }
     }

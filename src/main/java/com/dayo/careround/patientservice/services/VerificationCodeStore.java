@@ -7,7 +7,10 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
+import org.springframework.data.redis.core.script.RedisScript;
+
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -42,26 +45,35 @@ public class VerificationCodeStore {
         }
     }
 
-    // Codes sent to one phone number in the last day, over all contacts: deleting and adding a contact again does not reset it.
-    public int sentTo(String phone) {
+    // One atomic step: requests at the same moment cannot pass the limit together, and a counter never stays without an
+    // expiry, which would block the number for good.
+    static final RedisScript<Long> RESERVE = RedisScript.of("""
+            local n = redis.call('INCR', KEYS[1])
+            if redis.call('TTL', KEYS[1]) < 0 then redis.call('EXPIRE', KEYS[1], ARGV[2]) end
+            if n > tonumber(ARGV[1]) then redis.call('DECR', KEYS[1]) return 0 end
+            return 1""", Long.class);
+
+    // Takes one of the phone number's codes for the day, over all contacts: deleting and adding a contact again does not
+    // reset it. False when none is left.
+    public boolean reserve(String phone, int perDay) {
         try {
-            String count = redis.opsForValue().get(phoneKey(phone));
-            return count == null ? 0 : Integer.parseInt(count);
+            Long reserved = redis.execute(RESERVE, List.of(phoneKey(phone)), String.valueOf(perDay), String.valueOf(Duration.ofDays(1).toSeconds()));
+            return reserved != null && reserved == 1;
         } catch (DataAccessException e) {
             throw new CodeStoreUnavailableException("Verification is temporarily unavailable, please try again");
         }
     }
 
-    public void countSentTo(String phone) {
+    // For a request that was refused after all. Best effort: at worst the number has one code less today.
+    public void release(String phone) {
         try {
-            Long count = redis.opsForValue().increment(phoneKey(phone));
-            if (count != null && count == 1) redis.expire(phoneKey(phone), Duration.ofDays(1));
+            redis.opsForValue().decrement(phoneKey(phone));
         } catch (DataAccessException e) {
-            log.warn("A verification was sent but not counted: Redis is unavailable");
+            log.debug("A reserved verification was not given back: Redis is unavailable");
         }
     }
 
-    // A hash, so that no phone number is kept in Redis.
+    // Hashed so that the number is not readable at a glance; it could still be found by trying every number.
     private static String phoneKey(String phone) {
         try {
             return "nok-verification-sent:" + java.util.HexFormat.of().formatHex(
