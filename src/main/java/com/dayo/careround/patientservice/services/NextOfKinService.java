@@ -1,5 +1,6 @@
 package com.dayo.careround.patientservice.services;
 
+import com.dayo.careround.patientservice.audit.PatientAccess;
 import com.dayo.careround.patientservice.data.models.enums.ConsentStatus;
 import com.dayo.careround.patientservice.data.models.NextOfKin;
 import com.dayo.careround.patientservice.data.models.Patient;
@@ -27,6 +28,7 @@ public class NextOfKinService {
     private final NextOfKinRepository nextOfKinRepository;
     private final PatientRepository patientRepository;
     private final NextOfKinVerificationService verificationService;
+    private final PatientAccess access;
 
     @Value("${app.phone.default-country-code:234}")
     private String defaultCountryCode = "234";
@@ -51,6 +53,7 @@ public class NextOfKinService {
         nextOfKin.setConsentStatus(ConsentStatus.PENDING);
 
         nextOfKinRepository.save(nextOfKin);
+        access.wrote("CREATE", "NEXT_OF_KIN", nextOfKin.getId(), patientPublicId);
         return PatientMapper.toNextOfKinResponse(nextOfKin);
     }
 
@@ -88,6 +91,7 @@ public class NextOfKinService {
 
         toShift.forEach(nok -> nok.setPriorityOrder(nok.getPriorityOrder() - 1));
         nextOfKinRepository.saveAll(toShift);
+        access.wrote("REMOVE", "NEXT_OF_KIN", nextOfKinId, patientPublicId);
     }
 
 }
