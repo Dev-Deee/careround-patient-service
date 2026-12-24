@@ -64,8 +64,10 @@ Every error uses the body `{"status", "error", "message", "timestamp"}`.
 - Entries are chained by SHA-256 and numbered without gaps. The chain is checked every night (`app.audit.verify-cron`); its newest entry goes to
   the Kafka topic `audit.checkpoints` (kept for ever) every 5 minutes. A break is logged at ERROR with `AUDIT the chain is broken`.
 - Admins: `GET /api/v1/patients/audit?flagged=true&patientId&actorId&from&to&page&size` and `GET /api/v1/patients/audit/verify`.
+- `GET /api/v1/patients/audit/missed` and `missedWaiting` in the check are there as in round- and care-task-service, but stay empty: nothing in this service goes ahead without its entry.
 - Entries hold ids only: no names, note text, phone numbers or codes.
-- The database user the service uses should only be able to add rows to that table: see the SQL handed over with this phase.
+- The database user the service uses should only be able to add rows to that table: `infra/up.sh` in the gateway repository creates it (`careround_patient_app`, see
+  `infra/full/audit-user.sql`). Its tables then belong to the owner, who runs the migrations (`DB_MIGRATION_USERNAME`).
 
 ## Environment variables
 
