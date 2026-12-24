@@ -78,6 +78,7 @@ public class PatientCensusGrpcService extends PatientCensusServiceGrpc.PatientCe
                 builder.setFound(false).setReason(kin.isEmpty() ? "NONE_RECORDED" : "NONE_VERIFIED");
             } else {
                 builder.setFound(true)
+                        .setVerified(true)
                         .setFirstName(primary.getFirstName())
                         .setLastName(primary.getLastName())
                         .setPhone(primary.getPhone())

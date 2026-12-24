@@ -56,12 +56,14 @@ class NextOfKinGrpcTest {
     @Test
     void theFirstVerifiedContactWhoHasNotRevokedIsReturned() {
         assertThat(primary(kin("+1", null, false), kin("+2", ConsentStatus.PENDING, false), kin("+3", ConsentStatus.VERIFIED, true), kin("+4", ConsentStatus.VERIFIED, false)).getPhone()).isEqualTo("+4");
+        assertThat(primary(kin("+4", ConsentStatus.VERIFIED, false)).getVerified()).isTrue(); // notification-service sends nothing without it
     }
 
     @Test
     void nobodyElsesDetailsAreReturned() {
         NextOfKinResponse reply = primary(kin("+1", ConsentStatus.PENDING, false), kin("+2", ConsentStatus.REVOKED, true));
         assertThat(reply.getFound()).isFalse();
+        assertThat(reply.getVerified()).isFalse();
         assertThat(reply.getReason()).isEqualTo("NONE_VERIFIED");
         assertThat(reply.getPhone() + reply.getFirstName() + reply.getLastName()).isEmpty();
         assertThat(primary().getReason()).isEqualTo("NONE_RECORDED");
