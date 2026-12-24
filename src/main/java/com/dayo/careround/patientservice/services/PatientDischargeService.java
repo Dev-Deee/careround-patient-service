@@ -56,6 +56,7 @@ public class PatientDischargeService {
         Patient patient = find(patientPublicId);
         if (patient.getStatus() == PatientStatus.DISCHARGED) {
             requireWardDoctor(doctorWardId, patient.lastWard());
+            access.read("PATIENT", patientPublicId, patientPublicId);
             return PatientMapper.toPatientResponse(patient); // idempotent: the stored result, no new event
         }
         requireWardDoctor(doctorWardId, patient.getWardId());
