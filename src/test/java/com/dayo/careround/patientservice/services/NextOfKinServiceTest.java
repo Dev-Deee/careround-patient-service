@@ -31,7 +31,7 @@ class NextOfKinServiceTest {
         when(patients.findByPublicId(patient.getPublicId())).thenReturn(Optional.of(patient));
         NextOfKinRepository kins = mock(NextOfKinRepository.class);
         NextOfKinVerificationService verification = mock(NextOfKinVerificationService.class);
-        NextOfKinService service = new NextOfKinService(kins, patients, verification);
+        NextOfKinService service = new NextOfKinService(kins, patients, verification, mock(com.dayo.careround.patientservice.audit.PatientAccess.class));
 
         var added = service.add(patient.getPublicId(), request(""));
         assertThat(added.phone()).isEqualTo("+2348031234567");

@@ -1,5 +1,6 @@
 package com.dayo.careround.patientservice.services;
 
+import com.dayo.careround.patientservice.audit.PatientAccess;
 import com.dayo.careround.patientservice.data.models.ConsentRecord;
 import com.dayo.careround.patientservice.data.models.enums.ConsentMethod;
 import com.dayo.careround.patientservice.data.models.enums.ConsentPurpose;
@@ -58,6 +59,7 @@ public class NextOfKinVerificationService {
     private final VerificationCodeStore codeStore;
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
+    private final PatientAccess access;
 
     private final SecureRandom random = new SecureRandom();
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
@@ -84,7 +86,10 @@ public class NextOfKinVerificationService {
                 kin.clearVerification();
                 nextOfKinRepository.save(kin);
                 closeConsent(nextOfKinId, staffId);
+                access.wrote("REVOKE_CONSENT", "NEXT_OF_KIN", nextOfKinId, patientPublicId);
                 log.info("AUDIT consent of next of kin {} revoked by {}", nextOfKinId, staffId);
+            } else {
+                access.read("NEXT_OF_KIN", nextOfKinId, patientPublicId); // the answer still shows the contact
             }
             return PatientMapper.toNextOfKinResponse(kin);
         });
@@ -152,6 +157,7 @@ public class NextOfKinVerificationService {
         kin.setVerificationAttempts(0);
         nextOfKinRepository.save(kin);
         outboxEventRepository.save(event(patientPublicId, nextOfKinId, verificationId, now));
+        access.wrote("REQUEST_VERIFICATION", "NEXT_OF_KIN", nextOfKinId, patientPublicId);
         log.info("AUDIT verification of next of kin {} requested by {}", nextOfKinId, staffId); // not its id: that fetches the code
         return new VerificationRequestedResponse(nextOfKinId, kin.getVerificationExpiresAt());
     }
@@ -174,6 +180,7 @@ public class NextOfKinVerificationService {
             if (!encoder.matches(code, kin.getVerificationCodeHash())) {
                 kin.setVerificationAttempts(kin.getVerificationAttempts() + 1);
                 nextOfKinRepository.save(kin);
+                access.wrote("VERIFICATION_FAILED", "NEXT_OF_KIN", nextOfKinId, patientPublicId);
                 return new Outcome(null, null, maxAttempts - kin.getVerificationAttempts());
             }
             UUID used = kin.getVerificationId();
@@ -190,6 +197,7 @@ public class NextOfKinVerificationService {
             consent.setMethod(ConsentMethod.ONE_TIME_CODE);
             consent.setRecordedBy(staffId);
             consentRecordRepository.save(consent);
+            access.wrote("VERIFY_CONSENT", "NEXT_OF_KIN", nextOfKinId, patientPublicId);
             log.info("AUDIT next of kin {} verified and consented, code entered by {}", nextOfKinId, staffId);
             return new Outcome(PatientMapper.toNextOfKinResponse(kin), used, 0);
         });

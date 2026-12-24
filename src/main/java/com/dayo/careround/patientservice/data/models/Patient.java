@@ -67,6 +67,11 @@ public class Patient {
     @Column
     private UUID dischargeNoteId; // the COMMITTED DISCHARGE note in round-service that satisfied FR-4.1
 
+    // The ward now, or the one a discharged patient left (rows discharged before 10c still have wardId).
+    public UUID lastWard() {
+        return dischargedFromWardId != null ? dischargedFromWardId : wardId;
+    }
+
     // Computed, never persisted — age changes with time and must never go stale in storage
     @Transient
     public int getAge() {
