@@ -55,4 +55,5 @@ message PatientExistsResponse {
   bool exists = 1;
   string ward_id = 2; // empty when the patient does not exist or is discharged
   string status = 3;  // ADMITTED | DISCHARGED | TRANSFERRED; empty when the patient does not exist (Phase 10c, additive)
+  string last_ward_id = 4; // the ward now, or the one the patient was discharged from (11b, additive)
 }

@@ -1,5 +1,6 @@
 package com.dayo.careround.patientservice.services;
 
+import com.dayo.careround.patientservice.audit.PatientAccess;
 import com.dayo.careround.patientservice.data.models.Patient;
 import com.dayo.careround.patientservice.data.repositories.PatientRepository;
 import com.dayo.careround.patientservice.dto.request.CreatePatientRequest;
@@ -22,7 +23,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -30,6 +33,7 @@ import java.util.UUID;
 public class PatientService {
     private  final PatientRepository patientRepository;
     private final WardVerificationClient wardVerificationClient;
+    private final PatientAccess access;
 
     @Transactional
     public PatientResponse create(CreatePatientRequest request) {
@@ -43,7 +47,21 @@ public class PatientService {
         Patient patient = PatientMapper.toPatient(request);
         patient.setAdmittedAt(Instant.now()); // a discharge note must be committed after this (FR-4.1)
         patientRepository.save(patient);
+        access.openWithoutReason(patient.getPublicId(), patient.getWardId()); // no existing record is opened
+        access.wrote("CREATE", "PATIENT", patient.getPublicId(), patient.getPublicId());
         return PatientMapper.toPatientResponse(patient);
+    }
+
+    // The ward an access is judged by: the patient's own, or the one they were discharged from. 404 for an unknown patient.
+    public UUID wardOf(UUID publicId) {
+        return findByPublicIdOrThrow(publicId).lastWard();
+    }
+
+    // Unknown ids are absent, as in getByIds.
+    public Map<UUID, UUID> wardsOf(List<UUID> ids) {
+        Map<UUID, UUID> wards = new LinkedHashMap<>();
+        if (ids.size() <= MAX_IDS) patientRepository.findByPublicIdIn(ids).forEach(p -> wards.put(p.getPublicId(), p.lastWard()));
+        return wards;
     }
 
     public PatientResponse getByPublicId(UUID publicId) {
@@ -106,6 +124,7 @@ public class PatientService {
         }
         patient.setStatus(request.status());
         patientRepository.save(patient);
+        access.wrote("UPDATE_STATUS", "PATIENT", publicId, publicId);
         return PatientMapper.toPatientResponse(patient);
     }
 

@@ -1,6 +1,7 @@
 package com.dayo.careround.patientservice.services;
 
 import com.dayo.careround.patientservice.data.models.OutboxEvent;
+import com.dayo.careround.patientservice.audit.PatientAccess;
 import com.dayo.careround.patientservice.data.models.Patient;
 import com.dayo.careround.patientservice.data.models.enums.OutboxStatus;
 import com.dayo.careround.patientservice.data.models.enums.PatientStatus;
@@ -49,11 +50,12 @@ public class PatientDischargeService {
     private final DischargeNoteClient dischargeNoteClient;
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
+    private final PatientAccess access;
 
     public PatientResponse discharge(UUID patientPublicId, UUID doctorId, UUID doctorWardId) {
         Patient patient = find(patientPublicId);
         if (patient.getStatus() == PatientStatus.DISCHARGED) {
-            requireWardDoctor(doctorWardId, wardOf(patient));
+            requireWardDoctor(doctorWardId, patient.lastWard());
             return PatientMapper.toPatientResponse(patient); // idempotent: the stored result, no new event
         }
         requireWardDoctor(doctorWardId, patient.getWardId());
@@ -93,6 +95,7 @@ public class PatientDischargeService {
         patient.setBedNumber(null);
         patientRepository.save(patient);
         outboxEventRepository.save(dischargedEvent(patient));
+        access.wrote("DISCHARGE", "PATIENT", patientPublicId, patientPublicId);
         log.info("AUDIT patient {} discharged from ward {} by {} (note {})", patientPublicId, wardId, doctorId, noteId);
         return PatientMapper.toPatientResponse(patient);
     }
@@ -136,11 +139,6 @@ public class PatientDischargeService {
         if (patient.getStatus() != PatientStatus.ADMITTED) {
             throw new PatientStateConflictException("Only an admitted patient can be discharged (status " + patient.getStatus() + ")");
         }
-    }
-
-    // Discharged patients keep their ward only in dischargedFromWardId; rows discharged before 10c still have wardId.
-    private static UUID wardOf(Patient patient) {
-        return patient.getDischargedFromWardId() != null ? patient.getDischargedFromWardId() : patient.getWardId();
     }
 
     private Patient find(UUID publicId) {

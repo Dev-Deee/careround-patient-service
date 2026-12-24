@@ -52,7 +52,7 @@ class PatientDischargeServiceTest {
     @BeforeEach
     void setUp() {
         service = new PatientDischargeService(patients, outbox, notes,
-                new TransactionTemplate(mock(PlatformTransactionManager.class)), Clock.fixed(NOW, ZoneOffset.UTC));
+                new TransactionTemplate(mock(PlatformTransactionManager.class)), Clock.fixed(NOW, ZoneOffset.UTC), mock(com.dayo.careround.patientservice.audit.PatientAccess.class));
         patient = new Patient();
         patient.setFirstName("Ada");
         patient.setLastName("Test");

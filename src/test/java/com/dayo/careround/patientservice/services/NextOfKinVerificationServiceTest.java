@@ -49,7 +49,7 @@ class NextOfKinVerificationServiceTest {
     private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
     private final Clock clock = mock(Clock.class);
     private final NextOfKinVerificationService service = new NextOfKinVerificationService(kins, patients, consents, outbox, codes,
-            new TransactionTemplate(transactions), clock);
+            new TransactionTemplate(transactions), clock, mock(com.dayo.careround.patientservice.audit.PatientAccess.class));
     private final Patient patient = new Patient();
     private final NextOfKin kin = new NextOfKin();
     private Instant now = Instant.parse("2026-12-23T10:00:00Z");

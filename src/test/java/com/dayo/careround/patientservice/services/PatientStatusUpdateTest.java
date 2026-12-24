@@ -20,7 +20,7 @@ import static org.mockito.Mockito.*;
 class PatientStatusUpdateTest {
 
     private final PatientRepository patients = mock(PatientRepository.class);
-    private final PatientService service = new PatientService(patients, mock(WardVerificationClient.class));
+    private final PatientService service = new PatientService(patients, mock(WardVerificationClient.class), mock(com.dayo.careround.patientservice.audit.PatientAccess.class));
 
     private Patient patient(PatientStatus status) {
         Patient p = new Patient();
@@ -59,7 +59,7 @@ class PatientStatusUpdateTest {
     @Test
     void aPatientCannotBeCreatedDischarged() {
         WardVerificationClient wards = mock(WardVerificationClient.class);
-        PatientService svc = new PatientService(patients, wards);
+        PatientService svc = new PatientService(patients, wards, mock(com.dayo.careround.patientservice.audit.PatientAccess.class));
         var request = new com.dayo.careround.patientservice.dto.request.CreatePatientRequest("A", "B", null, null,
                 java.util.UUID.randomUUID(), "B1", null, LocalDate.of(1990, 1, 1), PatientStatus.DISCHARGED);
         assertThatThrownBy(() -> svc.create(request)).isInstanceOf(com.dayo.careround.patientservice.exception.BadRequestException.class);

@@ -59,6 +59,23 @@ Every error uses the body `{"status", "error", "message", "timestamp"}`.
   malformed JSON → 400.
 - Anything unexpected → 500 with a generic message; the exception is logged at ERROR with its stack trace.
 
+## Audit log and access outside the ward (11b)
+
+- **Another ward needs a reason.** Opening or changing a patient whose ward is not the caller's takes the header
+  `X-Access-Reason` (5 to 500 characters). Without it: 403 with `"code": "REASON_REQUIRED"`, and nothing is read or changed; ask for
+  a reason and repeat the request. With it the access is immediate and flagged for admins. Do not put clinical details in it.
+  Admins have no ward, so they always need one. `app.break-glass.require-reason=false` only stops asking; flagging stays.
+- A discharged patient is judged by the ward they left. If the ward cannot be found out, the access goes on and is flagged as
+  "ward unknown".
+- Creating a patient needs no reason; it is recorded as outside the ward if it is. Discharge is still refused (403) to a doctor of another ward.
+- **Every change** leaves an entry in `audit_log_entries`, in the same transaction: no entry, no change. Reads inside the own ward
+  leave one entry per person, ward and kind of data every 15 minutes; every read outside it leaves its own.
+- Entries are chained by SHA-256 and numbered without gaps. The chain is checked every night (`app.audit.verify-cron`); its newest entry goes to
+  the Kafka topic `audit.checkpoints` (kept for ever) every 5 minutes. A break is logged at ERROR with `AUDIT the chain is broken`.
+- Admins: `GET /api/v1/patients/audit?flagged=true&patientId&actorId&from&to&page&size` and `GET /api/v1/patients/audit/verify`.
+- Entries hold ids only: no names, note text, phone numbers or codes.
+- The database user the service uses should only be able to add rows to that table: see the SQL handed over with this phase.
+
 ## Environment variables
 
 Copy `.env.example` to `.env` (gitignored) and fill in real values. `main()` loads `.env` into system properties;

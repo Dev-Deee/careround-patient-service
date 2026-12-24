@@ -1,5 +1,6 @@
 package com.dayo.careround.patientservice.controllers;
 
+import com.dayo.careround.patientservice.audit.PatientAccess;
 import com.dayo.careround.patientservice.dto.request.CreatePatientRequest;
 import com.dayo.careround.patientservice.dto.request.UpdatePatientStatusRequest;
 import com.dayo.careround.patientservice.dto.response.PatientResponse;
@@ -26,6 +27,7 @@ public class PatientController {
 
     private final PatientService patientService;
     private final PatientDischargeService patientDischargeService;
+    private final PatientAccess access;
 
     @PostMapping
     @PreAuthorize("hasRole('DOCTOR') or hasRole('ADMIN')")
@@ -35,6 +37,8 @@ public class PatientController {
 
     @GetMapping("/{publicId}")
     public ResponseEntity<PatientResponse> getByPublicId(@PathVariable UUID publicId) {
+        access.open(publicId, patientService.wardOf(publicId));
+        access.read("PATIENT", publicId, publicId);
         return ResponseEntity.ok(patientService.getByPublicId(publicId));
     }
 
@@ -52,11 +56,15 @@ public class PatientController {
             if (wardId != null || status != null) {
                 throw new BadRequestException("Use either ids or wardId/status, not both");
             }
+            var wards = patientService.wardsOf(ids);
+            wards.forEach(access::open); // all of them before anything is recorded or returned
+            wards.keySet().forEach(id -> access.read("PATIENT", id, id));
             return ResponseEntity.ok(patientService.getByIds(ids));
         }
         if (wardId == null) {
             throw new BadRequestException("wardId or ids is required");
         }
+        access.readWard("PATIENT", wardId);
         if (page == null && size == null) {
             return ResponseEntity.ok(patientService.getByWardLegacy(wardId, status, includeDischarged));
         }
@@ -69,6 +77,7 @@ public class PatientController {
     @PreAuthorize("hasRole('DOCTOR')")
     public ResponseEntity<PatientResponse> discharge(@PathVariable UUID publicId,
                                                      @AuthenticationPrincipal CareRoundPrincipal principal) {
+        access.openWithoutReason(publicId, patientService.wardOf(publicId)); // a doctor of another ward is refused in any case
         return ResponseEntity.ok(patientDischargeService.discharge(publicId, principal.userId(), principal.assignedWardId()));
     }
 
@@ -78,6 +87,7 @@ public class PatientController {
     public ResponseEntity<PatientResponse> updateStatus(
             @PathVariable UUID publicId,
             @Valid @RequestBody UpdatePatientStatusRequest request) {
+        access.open(publicId, patientService.wardOf(publicId));
         return ResponseEntity.ok(patientService.updateStatus(publicId, request));
     }
 }

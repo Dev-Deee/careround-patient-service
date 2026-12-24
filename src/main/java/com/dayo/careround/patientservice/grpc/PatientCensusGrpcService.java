@@ -47,6 +47,7 @@ public class PatientCensusGrpcService extends PatientCensusServiceGrpc.PatientCe
         PatientExistsResponse response = patientRepository.findByPublicId(publicId)
                 .map(p -> PatientExistsResponse.newBuilder().setExists(true)
                         .setWardId(p.getWardId() != null ? p.getWardId().toString() : "")
+                        .setLastWardId(p.lastWard() != null ? p.lastWard().toString() : "")
                         .setStatus(p.getStatus().name()).build())
                 .orElseGet(() -> PatientExistsResponse.newBuilder().setExists(false).build());
 
