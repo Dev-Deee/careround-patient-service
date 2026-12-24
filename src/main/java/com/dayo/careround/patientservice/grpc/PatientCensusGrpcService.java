@@ -1,4 +1,6 @@
 package com.dayo.careround.patientservice.grpc;
+import com.dayo.careround.patientservice.services.VerificationCodeStore;
+import java.time.Clock;
 import com.dayo.careround.patientservice.data.models.NextOfKin;
 import com.dayo.careround.patientservice.data.models.Patient;
 import com.dayo.careround.patientservice.data.models.enums.PatientStatus;
@@ -18,6 +20,8 @@ public class PatientCensusGrpcService extends PatientCensusServiceGrpc.PatientCe
 
     private final PatientRepository patientRepository;
     private final NextOfKinRepository nextOfKinRepository;
+    private final VerificationCodeStore codeStore;
+    private final Clock clock;
 
     @Override
     public void getAdmittedCount(WardCensusRequest request, StreamObserver<WardCensusResponse> responseObserver) {
@@ -68,11 +72,13 @@ public class PatientCensusGrpcService extends PatientCensusServiceGrpc.PatientCe
             return;
         } else {
             List<NextOfKin> kin = nextOfKinRepository.findByPatientIdOrderByPriorityOrderAsc(patient.getId());
-            if (kin.isEmpty()) {
-                builder.setFound(false);
+            // Only a verified contact who has not revoked: nobody else's details leave this service.
+            NextOfKin primary = kin.stream().filter(NextOfKin::mayBeNotified).findFirst().orElse(null);
+            if (primary == null) {
+                builder.setFound(false).setReason(kin.isEmpty() ? "NONE_RECORDED" : "NONE_VERIFIED");
             } else {
-                NextOfKin primary = kin.get(0);
                 builder.setFound(true)
+                        .setVerified(true)
                         .setFirstName(primary.getFirstName())
                         .setLastName(primary.getLastName())
                         .setPhone(primary.getPhone())
@@ -81,6 +87,20 @@ public class PatientCensusGrpcService extends PatientCensusServiceGrpc.PatientCe
             }
         }
 
+        responseObserver.onNext(builder.build());
+        responseObserver.onCompleted();
+    }
+
+    @Override
+    public void getNextOfKinVerification(NextOfKinVerificationRequest request, StreamObserver<NextOfKinVerificationResponse> responseObserver) {
+        UUID verificationId = parseId(request.getVerificationId(), "verification_id", responseObserver);
+        if (verificationId == null) return;
+        NextOfKinVerificationResponse.Builder builder = NextOfKinVerificationResponse.newBuilder();
+        nextOfKinRepository.findByVerificationId(verificationId)
+                .filter(kin -> clock.instant().isBefore(kin.getVerificationExpiresAt()))
+                .ifPresent(kin -> codeStore.get(verificationId)
+                        .ifPresent(code -> builder.setFound(true).setPhone(kin.getPhone()).setCode(code)
+                                .setLanguagePreference(kin.getLanguagePreference() != null ? kin.getLanguagePreference() : "")));
         responseObserver.onNext(builder.build());
         responseObserver.onCompleted();
     }

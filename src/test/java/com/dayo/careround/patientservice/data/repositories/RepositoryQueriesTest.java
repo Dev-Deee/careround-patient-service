@@ -17,6 +17,7 @@ class RepositoryQueriesTest {
     void patientAndOutboxQueriesAreValid() {
         Configuration cfg = new Configuration().addAnnotatedClass(Patient.class).addAnnotatedClass(NextOfKin.class)
                 .addAnnotatedClass(OutboxEvent.class)
+                .addAnnotatedClass(com.dayo.careround.patientservice.data.models.ConsentRecord.class)
                 .setProperty("hibernate.dialect", "org.hibernate.dialect.PostgreSQLDialect")
                 .setProperty("hibernate.boot.allow_jdbc_metadata_access", "false");
         try (SessionFactory sf = cfg.buildSessionFactory(); var em = sf.createEntityManager()) {
@@ -24,6 +25,14 @@ class RepositoryQueriesTest {
             assertThatCode(() -> factory.getRepository(PatientRepository.class)).doesNotThrowAnyException();
             assertThatCode(() -> factory.getRepository(OutboxEventRepository.class)).doesNotThrowAnyException();
             assertThatCode(() -> factory.getRepository(NextOfKinRepository.class)).doesNotThrowAnyException();
+            assertThatCode(() -> factory.getRepository(ConsentRecordRepository.class)).doesNotThrowAnyException();
         }
+    }
+
+    @Test
+    void aContactIsLockedBeforeItsCodeOrConsentChanges() throws Exception {
+        org.springframework.data.jpa.repository.Lock lock = NextOfKinRepository.class
+                .getMethod("findForUpdate", java.util.UUID.class, java.util.UUID.class).getAnnotation(org.springframework.data.jpa.repository.Lock.class);
+        org.assertj.core.api.Assertions.assertThat(lock.value()).isEqualTo(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
     }
 }

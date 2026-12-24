@@ -1,5 +1,6 @@
 package com.dayo.careround.patientservice.services;
 
+import com.dayo.careround.patientservice.data.models.enums.ConsentStatus;
 import com.dayo.careround.patientservice.data.models.NextOfKin;
 import com.dayo.careround.patientservice.data.models.Patient;
 import com.dayo.careround.patientservice.data.repositories.NextOfKinRepository;
@@ -13,6 +14,9 @@ import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import com.dayo.careround.patientservice.utils.PhoneNumbers;
+import org.springframework.beans.factory.annotation.Value;
+
 import java.util.List;
 import java.util.UUID;
 
@@ -22,6 +26,10 @@ public class NextOfKinService {
 
     private final NextOfKinRepository nextOfKinRepository;
     private final PatientRepository patientRepository;
+    private final NextOfKinVerificationService verificationService;
+
+    @Value("${app.phone.default-country-code:234}")
+    private String defaultCountryCode = "234";
 
     @Transactional
     public NextOfKinResponse add(UUID patientPublicId, AddNextOfKinRequest request) {
@@ -35,11 +43,12 @@ public class NextOfKinService {
         nextOfKin.setPatientId(patient.getId());
         nextOfKin.setFirstName(request.firstName());
         nextOfKin.setLastName(request.lastName());
-        nextOfKin.setPhone(request.phone());
-        nextOfKin.setEmail(request.email());
+        nextOfKin.setPhone(PhoneNumbers.toE164(request.phone(), defaultCountryCode));
+        nextOfKin.setEmail(request.email() == null || request.email().isBlank() ? null : request.email());
         nextOfKin.setRelationship(request.relationship());
         nextOfKin.setLanguagePreference(request.languagePreference());
         nextOfKin.setPriorityOrder(nextPriority);
+        nextOfKin.setConsentStatus(ConsentStatus.PENDING);
 
         nextOfKinRepository.save(nextOfKin);
         return PatientMapper.toNextOfKinResponse(nextOfKin);
@@ -55,7 +64,7 @@ public class NextOfKinService {
     }
 
     @Transactional
-    public void remove(UUID patientPublicId, UUID nextOfKinId) {
+    public void remove(UUID patientPublicId, UUID nextOfKinId, UUID staffId) {
         Patient patient = patientRepository.findByPublicId(patientPublicId)
                 .orElseThrow(() -> new PatientNotFoundException("No patient with that public id"));
 
@@ -75,6 +84,7 @@ public class NextOfKinService {
 
         nextOfKinRepository.delete(toRemove);
         nextOfKinRepository.flush();
+        verificationService.closeConsent(nextOfKinId, staffId); // after the delete, which waits for a verification in progress
 
         toShift.forEach(nok -> nok.setPriorityOrder(nok.getPriorityOrder() - 1));
         nextOfKinRepository.saveAll(toShift);

@@ -56,7 +56,10 @@ public class PatientMapper {
                 nextOfKin.getRelationship(),
                 nextOfKin.getLanguagePreference(),
                 nextOfKin.getCreatedAt(),
-                nextOfKin.getPriorityOrder()
+                nextOfKin.getPriorityOrder(),
+                nextOfKin.consentStatusOrPending(),
+                nextOfKin.getVerifiedAt(),
+                nextOfKin.getRevokedAt()
         );
     }
 }

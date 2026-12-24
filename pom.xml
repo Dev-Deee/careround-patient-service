@@ -54,6 +54,12 @@
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
 
+        <!-- Redis: a next-of-kin verification code waits here (10 min) until notification-service fetches it -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-redis</artifactId>
+        </dependency>
+
         <!-- JWT verification (patient-service only verifies, never issues) -->
         <dependency>
             <groupId>io.jsonwebtoken</groupId>
